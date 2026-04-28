@@ -1,0 +1,5 @@
+﻿Binary trees are hierarchical data structures with a root node, left subtree, and right subtree.
+A binary search tree maintains the property that left subtree keys are smaller than the node and right subtree keys are greater.
+Tree traversals include inorder, preorder, and postorder.
+Insertion, deletion, and search are core binary search tree operations.
+Balanced trees improve search efficiency compared with skewed trees.

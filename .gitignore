@@ -1,0 +1,90 @@
+# =====================================================================
+# Secrets / configuration
+# =====================================================================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# =====================================================================
+# Python (backend)
+# =====================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual envs
+.venv/
+venv/
+env/
+
+# =====================================================================
+# Databases / data
+# =====================================================================
+*.db
+*.sqlite
+*.sqlite3
+examforge_*.db
+
+# =====================================================================
+# Storage (uploaded + generated artifacts)
+# =====================================================================
+backend/storage/documents/
+backend/storage/processed/
+backend/storage/generated/
+backend/storage/faiss.index
+backend/storage/faiss_metadata.json
+backend/storage/*.index
+backend/storage/*.json
+
+# Test data folders that aren't part of the repo (keep small samples if any are committed explicitly)
+backend/test_data/scan_fresh/
+
+# =====================================================================
+# Node / Next.js (frontend)
+# =====================================================================
+node_modules/
+.next/
+out/
+.tsbuildinfo
+tsconfig.tsbuildinfo
+*.tsbuildinfo
+
+# =====================================================================
+# Logs / build / OS / editors
+# =====================================================================
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS
+.DS_Store
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+.cursor/
+.claude/
+
+# Playwright
+test-results/
+playwright-report/
+playwright/.cache/
+
+# Misc
+*.pid
+*.seed

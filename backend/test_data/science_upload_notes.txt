@@ -1,0 +1,4 @@
+﻿Atoms are the basic building blocks of matter.
+Elements combine chemically to form compounds.
+Physical changes do not create new substances, while chemical changes do.
+Acids, bases, and salts are key concepts in introductory chemistry.
