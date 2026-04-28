@@ -811,6 +811,47 @@ External entities (left) flow through processes (centre) which read/write data s
 
 ---
 
+
+## 4.7 Architecture Reference (verbatim)
+
+The following text is reproduced verbatim from the project's architecture document for completeness.
+
+#### System Overview
+
+ExamForge AI is organized into four backend service domains plus a lightweight Next.js frontend:
+
+- `ingestion`: scans, parses, OCRs, chunks, and indexes documents.
+- `retrieval`: generates embeddings, stores them in FAISS, and retrieves grounded context.
+- `generation`: builds prompts, calls the LLM, and renders PDFs.
+- `agent`: fetches missing academic resources from the web and sends them back through ingestion.
+
+#### Request Flow
+
+1. Users register courses and subjects.
+2. Documents arrive through upload or web fetch.
+3. The ingestion pipeline extracts text from PDF, DOCX, or TXT.
+4. Extracted text is chunked and embedded.
+5. FAISS stores vectors while PostgreSQL stores document and chunk metadata.
+6. Generation endpoints retrieve top-ranked chunks for a topic.
+7. The LLM generates questions and exam-paper JSON strictly from retrieved context.
+8. The PDF renderer produces a downloadable exam paper.
+
+#### Storage Strategy
+
+- PostgreSQL stores transactional entities and chunk metadata.
+- FAISS stores dense vectors locally for fast retrieval.
+- Local filesystem stores raw documents, processed text, and generated PDFs.
+- S3 is left optional through environment variables for future offloading.
+
+#### Production Notes
+
+- Prompting enforces grounded generation and asks the model to refuse unsupported claims.
+- Local fallback behavior is included for environments without an OpenAI key, which keeps development flows working.
+- OpenAI-compatible local endpoints such as Ollama can be used for both chat generation and embeddings through `OPENAI_BASE_URL`.
+- The fetch agent is intentionally isolated so it can be replaced with Playwright-based crawling or task queues later.
+- Folder boundaries align with service ownership to simplify future extraction into workers or microservices.
+
+
 # Chapter 5 — Implementation
 
 ## 5.1 Project Structure
@@ -1429,18 +1470,96 @@ The token never appears in the URL, browser history, or server logs.
 
 # Chapter 8 — User Interface and Screens
 
-The frontend exposes 14 routes. All screens were captured automatically with a Playwright script (`docs/capture-screens.mjs`) for the documentation; the same script can be re-run any time the UI changes.
+The frontend exposes 14 routes. The screen-by-screen reference that follows is reproduced verbatim from the project's UI Guide so that every screenshot and every per-button-action description is part of this report. All screens were captured automatically with a Playwright script (`docs/capture-screens.mjs`) and the script can be re-run any time the UI changes.
 
-## 8.0 Cross-Role Components
+A screen-by-screen reference for every page in the ExamForge AI frontend, with
+the action behind every button, link, and form field.
 
-Two pieces of the UI are role-aware and shared by every page.
+The screenshots in this guide were captured automatically by
+[capture-screens.mjs](capture-screens.mjs) running headless Chromium against the
+live frontend at `http://127.0.0.1:3000` and the live backend at
+`http://127.0.0.1:8000`. All four demo accounts were used so the screens reflect
+what each role actually sees.
 
-### 8.0.1 Navigation Bar
+---
 
-The top navigation bar reshapes itself based on `session.user.role`. The brand always links to the user's home page.
+### Table of contents
 
-| Role | Links displayed in the navbar |
-| --- | --- |
+1. [Anonymous (signed-out) screens](#anonymous-signed-out-screens)
+   - [Public landing](#public-landing--)
+   - [Login](#login--login)
+   - [Logged-out banner](#logged-out-banner--loginloggedout1)
+2. [Cross-role components](#cross-role-components)
+   - [Navigation bar](#navigation-bar)
+   - [Access denied panel](#access-denied-panel)
+3. [Admin screens](#admin-screens)
+   - [Admin dashboard](#admin-dashboard--admin)
+   - [User management](#user-management--adminusers)
+   - [Courses (admin view)](#courses-admin-view--courses)
+   - [Documents (admin view)](#documents-admin-view--documents)
+   - [Papers (admin view)](#papers-admin-view--papers)
+   - [Generate paper (admin view)](#generate-paper-admin-view--generate)
+4. [Teacher screens](#teacher-screens)
+5. [Student screens](#student-screens)
+6. [Staff screens](#staff-screens)
+7. [Demo credentials](#demo-credentials)
+
+---
+
+### Anonymous (signed-out) screens
+
+#### Public landing — `/`
+
+![Public landing page](screenshots/home-public.png)
+
+The marketing landing page. Anyone can see this without a token; signed-in
+users get auto-redirected to their role workspace.
+
+| Element | Action |
+|---|---|
+| **Sign in** button (primary) | Navigates to `/login`. |
+| **API Docs** button | Opens `http://localhost:8000/docs` (FastAPI Swagger). |
+| Catalog table | Public read of `GET /api/courses` — no auth required. Lists up to 8 seeded courses with subject counts. |
+| Top-right **Sign in** link in navbar | Navigates to `/login`. |
+
+---
+
+#### Login — `/login`
+
+![Login screen](screenshots/login.png)
+
+Single-step sign-in for every role. The right side has one-click presets that
+autofill the form so you can try any role instantly.
+
+| Element | Action |
+|---|---|
+| **Username or email** field | Accepts either. The backend matches on `User.username` OR `User.email`. |
+| **Password** field | Standard password input; pressing **Enter** submits the form. |
+| **Sign in** button | Calls `POST /api/auth/login`. On success, the JWT and the user object are saved to `localStorage` under `examforge-session` and the page redirects to the role's home (`/admin`, `/teacher`, `/student`, or `/staff`). On failure, an inline red error box appears. |
+| **Admin / Teacher / Student / Staff** preset cards | Click any card — its username/password is autofilled into the form. They do **not** auto-submit; you still click **Sign in**. |
+| Logged-out banner (when present) | Shown only when the URL is `/login?loggedOut=1`. |
+| `?next=/some/path` query parameter | Carried through login; after success the user is sent to `next` instead of their default home. |
+
+---
+
+#### Logged-out banner — `/login?loggedOut=1`
+
+![Login with logged-out banner](screenshots/login-with-logged-out-banner.png)
+
+Same screen as above but with a green confirmation banner — `/logout` redirects
+here so the user gets a clear "you're out" signal.
+
+---
+
+### Cross-role components
+
+#### Navigation bar
+
+The top nav reshapes based on `session.user.role`. The brand always links to
+the user's home page.
+
+| Role | Links shown |
+|---|---|
 | **anonymous** | Home · Sign in |
 | **admin** | Dashboard · Users · Courses · Documents · Papers · Generate · {role badge} {full name} · Sign out |
 | **teacher** | Workspace · Courses · Documents · Papers · Generate · {badge} {name} · Sign out |
@@ -1448,184 +1567,284 @@ The top navigation bar reshapes itself based on `session.user.role`. The brand a
 | **staff** | Workspace · Catalog · Documents · {badge} {name} · Sign out |
 
 | Element | Action |
-| --- | --- |
-| **Brand** ("ExamForge AI") | Authenticated → `/dashboard` (which routes to the role home). Anonymous → `/`. |
-| Any nav link | Standard SPA navigation; the active route is highlighted with the `.active` CSS class. |
-| **Role badge** chip | Pure visual indicator (admin = red, teacher = blue, student = green, staff = purple). |
-| **Sign out** button | Navigates to `/logout`, which clears `localStorage` keys and redirects to `/login?loggedOut=1`. |
+|---|---|
+| **Brand** ("ExamForge AI") | Authenticated → goes to `/dashboard` (which routes to role home). Anonymous → goes to `/`. |
+| Any nav link | Standard SPA navigation. The current route is highlighted with the `.active` class. |
+| **Role badge** (chip) | Pure visual indicator (admin = red, teacher = blue, student = green, staff = purple). |
+| **Sign out** button | Navigates to `/logout`, which clears `localStorage` keys (`examforge-session`, legacy `examforge-admin-token`) and redirects to `/login?loggedOut=1`. |
 
-### 8.0.2 Access Denied Panel
-
-Rendered by `<RouteGuard>` whenever an authenticated user visits a route their role cannot enter. It clearly states the user's current role and the role(s) required for the page.
-
-| Element | Action |
-| --- | --- |
-| **Back to dashboard** button | Navigates to `/dashboard` (which routes to the role home). |
-| **Sign out** button | Navigates to `/logout`. |
-
-### 8.0.3 Demo Credentials (used in screenshot capture)
-
-| Role | Username | Password |
-| --- | --- | --- |
-| Admin | `admin` | `ExamForge@123` |
-| Teacher | `teacher` | `Teacher@123` |
-| Student | `student` | `Student@123` |
-| Staff | `staff` | `Staff@123` |
-
-### 8.0.4 Capturing the Screenshots
-
-The screenshots referenced below are produced by [docs/capture-screens.mjs](capture-screens.mjs). The script logs in as each demo user via the API, seeds the resulting JWT into `localStorage` via `addInitScript`, then walks every route taking full-page screenshots to `docs/screenshots/`.
-
-```bash
-# 1. start backend (port 8000) and frontend (port 3000)
-# 2. install Playwright once
-cd frontend && npm install --no-save playwright && npx playwright install chromium
-# 3. run capture
-node ../docs/capture-screens.mjs
-```
-
-## 8.1 Public Landing — `/` (Figure 8.1)
-
-![Public landing](screenshots/home-public.png)
-
-Anonymous users see the marketing landing page. Signed-in users are redirected to their role home.
-
-| Element | Action |
-| --- | --- |
-| **Sign in** button | Navigates to `/login`. |
-| **API Docs** button | Opens FastAPI Swagger UI at `http://localhost:8000/docs`. |
-| Catalogue table | Public read of `GET /api/courses`; lists up to 8 seeded courses. |
-
-## 8.2 Login — `/login` (Figure 8.2)
-
-![Login screen](screenshots/login.png)
-
-Single-step sign-in for every role, with one-click presets for the four demo accounts.
-
-| Element | Action |
-| --- | --- |
-| **Username or email** field | Accepts either; backend matches on `User.username` OR `User.email`. |
-| **Password** field | Pressing Enter submits. |
-| **Sign in** button | Calls `POST /api/auth/login`; on success stores `{token, user}` in `localStorage["examforge-session"]` and redirects to the role home. |
-| Demo preset cards | Click to autofill the form. They do not auto-submit. |
-| `?next=...` query | Carried through; after success the user is sent to `next` instead of the role default. |
-| `?loggedOut=1` query | Renders a green confirmation banner. |
-
-## 8.3 Logged-out banner — `/login?loggedOut=1` (Figure 8.3)
-
-![Login with banner](screenshots/login-with-logged-out-banner.png)
-
-Same screen as Login, but with a confirmation message that the session has been cleared.
-
-## 8.4 Access Denied (Figure 8.4)
+#### Access denied panel
 
 ![Access denied](screenshots/access-denied.png)
 
-Rendered by `<RouteGuard>` when an authenticated user visits a route their role cannot enter.
+Shown when an authenticated user visits a route their role can't enter (for
+example: a student opening `/admin`, or staff opening `/generate`).
 
 | Element | Action |
-| --- | --- |
-| **Back to dashboard** button | Navigates to `/dashboard` (which routes to the role home). |
+|---|---|
+| **Back to dashboard** button | Navigates to `/dashboard` (which then routes to the role's home). |
 | **Sign out** button | Navigates to `/logout`. |
 
-## 8.5 Admin Dashboard — `/admin` (Figure 8.5)
+---
+
+### Admin screens
+
+#### Admin dashboard — `/admin`
 
 ![Admin dashboard](screenshots/admin-dashboard.png)
 
-| Element | Action |
-| --- | --- |
-| **Manage users / courses / documents / Generate paper** quick-action buttons | Navigate to the corresponding pages. |
-| Platform totals tiles | Read-only metrics from `/api/admin/overview`. |
-| Courses preview / Documents preview / Generated papers preview tables | First N rows from each collection. |
+The landing page for admins. Pulls data from `/api/admin/overview`,
+`/api/admin/courses`, `/api/admin/documents`, and `/api/admin/generated-papers`.
 
-## 8.6 User Management — `/admin/users` (Figure 8.6)
+| Element | Action |
+|---|---|
+| **Manage users** button | Goes to `/admin/users`. |
+| **Manage courses** button | Goes to `/courses` (admin sees the create-course form there). |
+| **Manage documents** button | Goes to `/documents`. |
+| **Generate paper** button | Goes to `/generate`. |
+| Platform totals tiles | Read-only metrics of every entity (courses, subjects, documents, generated papers, users, admins, teachers, students, staff). |
+| Courses preview table | Shows up to 8 courses with subject counts. |
+| Documents preview table | Shows up to 8 documents with their ingestion status. |
+| Generated papers table | Shows up to 10 papers with title, slug, and storage path. |
+
+---
+
+#### User management — `/admin/users`
 
 ![User management](screenshots/admin-users.png)
 
-| Element | Action |
-| --- | --- |
-| Username / Email / Password / Full name / Role inputs | Inputs for the new user. |
-| **Create user** button | `POST /api/auth/users`; refreshes the table; surfaces `409` for duplicate username/email. |
-| Per-row **Role** dropdown | `PATCH /api/auth/users/{id}` with `{role: "..."}`. Disabled for the signed-in admin. |
-| Per-row **Active / Disabled** toggle | `PATCH /api/auth/users/{id}` with `{is_active: !current}`. |
-| Per-row **Delete** button | `DELETE /api/auth/users/{id}` after a `confirm()` prompt. Disabled for the signed-in admin. |
+Admin-only CRUD page for users. Hitting this page as a non-admin renders the
+[Access denied panel](#access-denied-panel).
 
-## 8.7 Teacher Workspace — `/teacher` (Figure 8.7)
+| Element | Action |
+|---|---|
+| **Username / Email / Password / Full name** fields | Inputs for the new user. Backend enforces unique username + email. |
+| **Role** dropdown | One of `admin`, `teacher`, `student`, `staff`. |
+| **Create user** button | `POST /api/auth/users` with the form values. On success the table refreshes and a green confirmation banner appears. On 409 (duplicate) or 422 (validation), a red error banner appears. |
+| Per-row **Role** dropdown | Calls `PATCH /api/auth/users/{id}` with `{role: "newRole"}`. Disabled for the currently signed-in admin to avoid self-locking. |
+| Per-row **Active / Disabled** toggle | Calls `PATCH /api/auth/users/{id}` with `{is_active: !current}`. A disabled user cannot log in. Disabled for the current admin. |
+| Per-row **Delete** button | Confirms via `confirm()`, then `DELETE /api/auth/users/{id}`. Disabled for the current admin. |
+| Roles legend (right panel) | Static documentation of what each role can do. |
+
+---
+
+#### Courses (admin view) — `/courses`
+
+![Courses (admin)](screenshots/admin-courses.png)
+
+Admins and teachers see two creation forms; staff sees only the "Add subject"
+form; students see neither.
+
+| Element | Action |
+|---|---|
+| **Course name / Code / Description** fields | Input for a new top-level course. |
+| **Create course** button (admin/teacher only) | `POST /api/courses`. Returns `409` if name or code already exists; the page surfaces a friendly error in that case. |
+| **Course** dropdown (in Add subject) | Selects which course the new subject belongs to. |
+| **Subject name / Code** fields | Input for a new subject. |
+| **Add subject** button (admin/teacher/staff) | `POST /api/subjects` with `course_id`, `name`, `code`. |
+| Course tiles (bottom) | One card per course showing code and the list of its subjects. Read-only. |
+
+---
+
+#### Documents (admin view) — `/documents`
+
+![Documents (admin)](screenshots/admin-documents.png)
+
+Document ingestion. Admin / teacher / staff can use this; students get the
+[Access denied panel](#access-denied-panel).
+
+| Element | Action |
+|---|---|
+| **Course** + **Subject** dropdowns | Targets the next upload/scan to a specific subject. |
+| **Choose File** input | Picks a `.pdf`, `.docx`, or `.txt` from disk. |
+| **Upload and index** button | `POST /api/documents/upload` (multipart). The file is parsed, chunked, embedded, and stored. The "All documents" table refreshes. |
+| **Directory path** field | Local path on the **backend** machine (the server reads it directly). |
+| **Scan and index** button | `POST /api/documents/scan` with `directory_path` and `recursive: true`. Returns the count of files indexed. |
+| Status tiles | Live counts of total / indexed / pending documents. |
+| All documents table | Read-only listing from `GET /api/documents`. |
+
+---
+
+#### Papers (admin view) — `/papers`
+
+![Papers (admin)](screenshots/admin-papers.png)
+
+Listing of every paper that has ever been generated. Visible to every
+authenticated user (data comes from `GET /api/generated-papers`).
+
+| Element | Action |
+|---|---|
+| **Generate a new paper** button | Goes to `/generate`. |
+| Per-row **Download PDF** button | Calls `downloadPaper(token, id, "${slug}.pdf")` — the helper does `fetch` with `Authorization: Bearer …`, turns the response into a `Blob`, creates an object URL, and triggers a real download. The downloaded filename is the paper's slug. |
+
+---
+
+#### Generate paper (admin view) — `/generate`
+
+![Generate paper (admin)](screenshots/admin-generate.png)
+
+The same `/generate` page is used by admin, teacher, and student. Staff is
+denied. The screen shows the LLM provider/status panel on the right.
+
+| Element | Action |
+|---|---|
+| **Course / Subject** dropdowns | Picks where retrieval will scope its search. Subject auto-resets when course changes. |
+| **Topic** field | Free-text. Used in retrieval and as the seed for fallback content. |
+| **Difficulty** dropdown | `easy`, `medium`, or `hard`. The backend validates this. |
+| **Paper title** field | Used as the PDF title and to compute the URL slug. |
+| **MCQ / Short / Long count** fields | Number inputs (clamped to reasonable maxes by the form: 50, 30, 20). |
+| **Instructions** textarea | Free-text instructions block printed at the top of the PDF. |
+| **Generate paper** button | `POST /api/generate-paper` with all the fields. The pipeline retrieves grounded chunks (or falls back to templated questions), composes a paper, renders a PDF, and returns the new paper plus a download URL. The activity line below updates as the request progresses. |
+| **View all papers** button | Navigates to `/papers`. |
+| **Download PDF** button (in the result panel after a successful generation) | Calls the same auth-aware blob download helper used on `/papers`. |
+| LLM status panel | Shows provider, model, and a **Configured / Fallback** dot. When the system is offline (no key), generation still works using a templated fallback. |
+
+---
+
+### Teacher screens
+
+#### Teacher workspace — `/teacher`
 
 ![Teacher workspace](screenshots/teacher-workspace.png)
 
-| Element | Action |
-| --- | --- |
-| **Generate paper** / **Manage documents** / **Manage courses** buttons | Navigate to the corresponding pages. |
-| At-a-glance tiles | Counters for courses, subjects, documents, generated papers. |
-| Recent papers / Recent documents tables | First 5 rows from each collection. |
+The teacher's home page, surfacing recent activity and shortcut buttons.
 
-## 8.8 Student Workspace — `/student` (Figure 8.8)
+| Element | Action |
+|---|---|
+| **Generate paper** button | Goes to `/generate`. |
+| **Manage documents** button | Goes to `/documents`. |
+| **Manage courses** button | Goes to `/courses`. |
+| At-a-glance tiles | Four counters: Courses, Subjects, Documents, Papers — fetched from the listing endpoints. |
+| Recent papers / Recent documents tables | First 5 rows from `GET /api/generated-papers` and `GET /api/documents`. |
+
+#### Teacher: courses — `/courses`
+
+![Teacher courses](screenshots/teacher-courses.png)
+
+Same page as admin but no admin-only banners. Teachers can create courses and
+subjects (same buttons as the admin view above).
+
+#### Teacher: documents — `/documents`
+
+![Teacher documents](screenshots/teacher-documents.png)
+
+Same upload + scan workflow as admin.
+
+#### Teacher: papers — `/papers`
+
+![Teacher papers](screenshots/teacher-papers.png)
+
+Listing + download buttons. Same auth-aware download helper.
+
+#### Teacher: generate — `/generate`
+
+![Teacher generate](screenshots/teacher-generate.png)
+
+Identical generation form as the admin view.
+
+---
+
+### Student screens
+
+#### Student workspace — `/student`
 
 ![Student workspace](screenshots/student-workspace.png)
 
-| Element | Action |
-| --- | --- |
-| **Generate practice paper** / **Browse catalog** / **My papers** buttons | Navigate to the corresponding pages. |
-| Course tiles → **Generate for this course** | Navigates to `/generate?course=<id>`. |
-| Recently generated papers table → **Download** button | Calls `downloadPaper(token, id, "${slug}.pdf")` with auth + Blob. Errors render in an inline error box. |
+Student home with practice-paper shortcuts and a recent-paper download list.
 
-## 8.9 Staff Workspace — `/staff` (Figure 8.9)
+| Element | Action |
+|---|---|
+| **Generate practice paper** button | Goes to `/generate`. |
+| **Browse catalog** button | Goes to `/courses`. |
+| **My papers** button | Goes to `/papers`. |
+| **Generate for this course** button (per course tile) | Navigates to `/generate?course=<id>` so the generator pre-selects that course. |
+| **What you can do** list | Static description of the student's role permissions. |
+| Recently generated papers table | Per-row **Download** button uses the auth-aware helper (`downloadPaper(token, id, "${slug}.pdf")`). Errors render in an inline red error box below the table. |
+
+#### Student: courses — `/courses`
+
+![Student courses](screenshots/student-courses.png)
+
+Read-only catalog browse. Students see no creation forms.
+
+#### Student: papers — `/papers`
+
+![Student papers](screenshots/student-papers.png)
+
+Listing of all generated papers with download buttons.
+
+#### Student: generate — `/generate`
+
+![Student generate](screenshots/student-generate.png)
+
+Generation form. Students can hit `POST /api/generate-paper`. Backend permits
+admin / teacher / student; staff gets 403.
+
+---
+
+### Staff screens
+
+#### Staff workspace — `/staff`
 
 ![Staff workspace](screenshots/staff-workspace.png)
 
-Document-ops focused home page. Tiles show total / indexed / pending document counts.
-
-## 8.10 Documents — `/documents` (Figure 8.10)
-
-![Documents](screenshots/staff-documents.png)
+Document-ops focused home page.
 
 | Element | Action |
-| --- | --- |
-| Course / Subject dropdowns | Targets the next upload/scan to a specific subject. |
-| **Choose File** input | Picks PDF / DOCX / TXT. |
-| **Upload and index** button | `POST /api/documents/upload` (multipart). |
-| **Directory path** field + **Scan and index** button | `POST /api/documents/scan` with `directory_path` and `recursive: true`. |
-| Status tiles | Live total / indexed / pending counts. |
-| All documents table | Read-only listing from `GET /api/documents`. |
+|---|---|
+| **Manage documents** button | Goes to `/documents`. |
+| **Browse catalog** button | Goes to `/courses`. |
+| Document status tiles | Total / Indexed / Pending counts. |
+| **What you can do** list | Documents staff cannot generate papers — that's reserved for teachers / students. |
+| Recent documents table | Most recent ingestions. |
 
-## 8.11 Courses — `/courses` (Figure 8.11)
+#### Staff: courses — `/courses`
 
-![Courses](screenshots/admin-courses.png)
+![Staff courses](screenshots/staff-courses.png)
 
-| Element | Action |
-| --- | --- |
-| **Course name / Code / Description** + **Create course** button (admin/teacher) | `POST /api/courses`. |
-| **Course / Subject name / Subject code** + **Add subject** button (admin/teacher/staff) | `POST /api/subjects`. |
-| Course tiles (bottom) | Read-only display of every course and its subjects. |
+Staff cannot create courses, but they can add subjects. The "Create course"
+form is hidden; the "Add subject" form is shown.
 
-## 8.12 Papers — `/papers` (Figure 8.12)
+#### Staff: documents — `/documents`
 
-![Papers](screenshots/admin-papers.png)
+![Staff documents](screenshots/staff-documents.png)
 
-| Element | Action |
-| --- | --- |
-| **Generate a new paper** button | Navigates to `/generate`. |
-| Per-row **Download PDF** button | Calls `downloadPaper(token, id, "${slug}.pdf")`. |
-
-## 8.13 Generate — `/generate` (Figure 8.13)
-
-![Generate](screenshots/admin-generate.png)
-
-| Element | Action |
-| --- | --- |
-| Course / Subject dropdowns | Picks the retrieval scope. |
-| Topic input | Free text used as the retrieval query. |
-| Difficulty dropdown | `easy` / `medium` / `hard`; backend validates. |
-| Paper title input | Used for PDF title and slug. |
-| MCQ / Short / Long count inputs | Section sizes. |
-| Instructions textarea | Free text printed at top of PDF. |
-| **Generate paper** button | `POST /api/generate-paper`; activity line below updates in real time. |
-| **View all papers** button | Navigates to `/papers`. |
-| Result panel **Download PDF** button | Auth + Blob download via `downloadPaper(token, id, "${title}.pdf")`. |
-| LLM status panel | Shows provider, model, **Configured / Fallback** dot. |
+Identical upload + scan workflow to the admin/teacher view. Staff is the role
+most likely to live on this page.
 
 ---
+
+### Demo credentials
+
+Seeded by `python backend/scripts/seed.py`. Click the matching card on the
+[/login page](#login--login) to autofill, then **Sign in**.
+
+| Role    | Username  | Password         | Lands on   |
+|---------|-----------|------------------|------------|
+| admin   | `admin`   | `ExamForge@123`  | `/admin`   |
+| teacher | `teacher` | `Teacher@123`    | `/teacher` |
+| student | `student` | `Student@123`    | `/student` |
+| staff   | `staff`   | `Staff@123`      | `/staff`   |
+
+---
+
+### Re-capturing the screenshots
+
+The screenshots above are not committed by hand — they're produced by
+[capture-screens.mjs](capture-screens.mjs).
+
+```bash
+## 1. start backend (port 8000) and frontend (port 3000)
+## 2. install playwright once
+cd frontend && npm install --no-save playwright && npx playwright install chromium
+## 3. run capture
+node ../docs/capture-screens.mjs
+```
+
+The script logs in as each demo user via the API, seeds the resulting JWT into
+`localStorage`, then walks every route taking full-page screenshots to
+`docs/screenshots/`.
+
 
 # Chapter 9 — Testing and Validation
 
@@ -2077,6 +2296,102 @@ For a real production deployment, additional hardening is recommended:
 | `pymupdf` DLL load error on Windows + Python 3.14 | Known wheel-compatibility issue | The system uses pdfplumber as the primary parser; `fitz` is imported lazily so this error only triggers on certain scanned PDFs. Either downgrade Python or install Tesseract for the OCR path. |
 
 ---
+
+
+## 10.10 Local LLM Setup Reference (verbatim)
+
+The following text is reproduced verbatim from the project's local-LLM setup document.
+
+This project supports a minimal fully local setup through an OpenAI-compatible endpoint such as Ollama.
+
+#### Recommended Minimum Stack
+
+- Runtime: Ollama
+- Chat model: `qwen2.5:3b`
+- Embedding model: `nomic-embed-text`
+- Database: SQLite
+
+#### Install Ollama
+
+1. Download and install Ollama from `https://ollama.com/download`
+2. Pull the models:
+
+```powershell
+ollama pull qwen2.5:3b
+ollama pull nomic-embed-text
+```
+
+3. Start the local model server if it is not already running:
+
+```powershell
+ollama serve
+```
+
+The OpenAI-compatible endpoint will be available at `http://127.0.0.1:11434/v1`.
+
+#### Environment Configuration
+
+Create `backend/.env` with:
+
+```env
+APP_NAME=ExamForge AI
+APP_ENV=development
+APP_HOST=127.0.0.1
+APP_PORT=8000
+DATABASE_URL=sqlite:///./examforge_local.db
+OPENAI_API_KEY=ollama
+OPENAI_BASE_URL=http://127.0.0.1:11434/v1
+OPENAI_MODEL=qwen2.5:3b
+OPENAI_EMBEDDING_MODEL=nomic-embed-text
+VECTOR_INDEX_PATH=storage/faiss.index
+VECTOR_METADATA_PATH=storage/faiss_metadata.json
+STORAGE_ROOT=storage
+DOCUMENTS_ROOT=storage/documents
+PROCESSED_ROOT=storage/processed
+GENERATED_ROOT=storage/generated
+DEFAULT_CHUNK_SIZE=1200
+DEFAULT_CHUNK_OVERLAP=150
+RETRIEVAL_TOP_K=6
+```
+
+#### Run Backend
+
+From `backend/`:
+
+```powershell
+pip install -r requirements.txt
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+#### Verify Local LLM Wiring
+
+1. Open `http://127.0.0.1:8000/docs`
+2. Call `GET /api/system/llm-status`
+3. Confirm:
+   - `provider` is `ollama`
+   - `model` is `qwen2.5:3b`
+   - `embedding_model` is `nomic-embed-text`
+
+You can also verify from the terminal:
+
+```powershell
+python scripts/check_local_llm.py
+```
+
+#### Suggested Test Flow
+
+1. Create a course and subject
+2. Scan a folder with `.txt`, `.docx`, or `.pdf` source files
+3. Call `POST /api/generate-questions`
+4. Call `POST /api/generate-paper`
+5. Download the generated PDF
+
+#### Notes
+
+- If Ollama is not configured, the backend falls back to an offline generator stub for development.
+- For very low-memory machines, you can try `qwen2.5:1.5b` as the generation model.
+- For better answer quality on stronger hardware, use `qwen2.5:7b`.
+
 
 # Chapter 11 — Results and Discussion
 
@@ -2777,6 +3092,142 @@ echo "Saved PDF to current directory."
 | 422 | Pydantic validation failure | `POST /api/generate-paper` with `difficulty: "wrong"` |
 
 ---
+
+
+## E.9 API Examples Reference (verbatim)
+
+The following request/response examples are reproduced verbatim from the project's `api-examples.md` document.
+
+#### Create a Course
+
+```http
+POST /api/courses
+Content-Type: application/json
+
+{
+  "name": "Bachelor of Computer Applications",
+  "code": "BCA",
+  "description": "Three-year undergraduate computing program"
+}
+```
+
+#### Create a Subject
+
+```http
+POST /api/subjects
+Content-Type: application/json
+
+{
+  "course_id": 1,
+  "name": "Data Structures",
+  "code": "DS",
+  "description": "Core algorithms and data organization"
+}
+```
+
+#### Upload a Document
+
+```http
+POST /api/documents/upload
+Content-Type: multipart/form-data
+
+course_id=1
+subject_id=1
+file=@data-structures-question-bank.pdf
+```
+
+#### Scan a Local Folder
+
+```http
+POST /api/documents/scan
+Content-Type: application/json
+
+{
+  "course_id": 1,
+  "subject_id": 1,
+  "directory_path": "C:/Users/Manish/Documents/BCA/DataStructures",
+  "recursive": true
+}
+```
+
+#### Fetch Documents Automatically
+
+```http
+POST /api/fetch-documents
+Content-Type: application/json
+
+{
+  "course_id": 1,
+  "subject_id": 1,
+  "course_name": "Bachelor of Computer Applications",
+  "subject_name": "Data Structures",
+  "topic_keywords": ["stack", "queue", "tree"],
+  "max_results": 3
+}
+```
+
+#### Generate Questions
+
+```http
+POST /api/generate-questions
+Content-Type: application/json
+
+{
+  "course_id": 1,
+  "subject_id": 1,
+  "topic": "Binary Trees",
+  "difficulty": "medium",
+  "mcq_count": 5,
+  "short_count": 3,
+  "long_count": 2
+}
+```
+
+#### Generate Paper
+
+```http
+POST /api/generate-paper
+Content-Type: application/json
+
+{
+  "course_id": 1,
+  "subject_id": 1,
+  "topic": "Binary Trees",
+  "difficulty": "hard",
+  "title": "Binary Trees Midterm Practice Paper",
+  "instructions": "Attempt all sections. Show reasoning where needed.",
+  "mcq_count": 10,
+  "short_count": 5,
+  "long_count": 3
+}
+```
+
+#### Sample Generate Paper Response
+
+```json
+{
+  "paper": {
+    "id": 7,
+    "course_id": 1,
+    "subject_id": 1,
+    "title": "Binary Trees Midterm Practice Paper",
+    "slug": "binary-trees-midterm-practice-paper",
+    "output_path": "backend/storage/generated/binary-trees-midterm-practice-paper.pdf",
+    "prompt_payload": {
+      "topic": "Binary Trees",
+      "difficulty": "hard"
+    },
+    "output_payload": {
+      "title": "Binary Trees Midterm Practice Paper",
+      "instructions": "Attempt all sections. Show reasoning where needed.",
+      "sections": []
+    },
+    "created_at": "2026-03-28T11:00:00Z"
+  },
+  "download_url": "/api/generated-papers/7/download"
+}
+```
+
 
 # Appendix D — Glossary of Abbreviations
 

@@ -112,6 +112,32 @@ def add_paragraph(doc, text, *, italic=False, alignment=WD_ALIGN_PARAGRAPH.JUSTI
     return p
 
 
+IMAGE_LINE_PATTERN = re.compile(r"^!\[([^\]]*)\]\(([^)]+)\)\s*$")
+
+
+def add_image_block(doc, alt: str, path_str: str, *, base_dir: Path):
+    candidate = (base_dir / path_str).resolve()
+    if not candidate.exists():
+        # fall back to a placeholder paragraph
+        p = doc.add_paragraph()
+        set_paragraph_format(p, alignment=WD_ALIGN_PARAGRAPH.CENTER, line_spacing=1.15,
+                             space_before=4, space_after=4)
+        run = p.add_run(f"[image not found: {path_str}]")
+        set_run_font(run, size=11, italic=True)
+        return
+    p = doc.add_paragraph()
+    set_paragraph_format(p, alignment=WD_ALIGN_PARAGRAPH.CENTER, line_spacing=1.15,
+                         space_before=8, space_after=4)
+    run = p.add_run()
+    run.add_picture(str(candidate), width=Inches(5.5))
+    if alt:
+        cap = doc.add_paragraph()
+        set_paragraph_format(cap, alignment=WD_ALIGN_PARAGRAPH.CENTER, line_spacing=1.15,
+                             space_before=0, space_after=8)
+        run = cap.add_run(alt)
+        set_run_font(run, size=10, italic=True)
+
+
 # ---------------------------------------------------------------------------
 # Inline markdown handling: **bold**, *italic*, `code`, [text](url)
 # ---------------------------------------------------------------------------
@@ -120,6 +146,7 @@ INLINE_PATTERN = re.compile(
     r"(\*\*[^*]+\*\*)"          # bold
     r"|(\*[^*]+\*)"              # italic (single)
     r"|(`[^`]+`)"                # inline code
+    r"|(!\[[^\]]*\]\([^)]+\))"  # image (skipped in inline context)
     r"|(\[[^\]]+\]\([^)]+\))"   # link [text](url)
 )
 
@@ -145,6 +172,9 @@ def add_inline_runs(paragraph, text: str, *, base_size=12, base_bold=False, base
             run = paragraph.add_run(chunk[1:-1])
             set_run_font(run, size=base_size - 1, bold=base_bold, italic=base_italic, font_name=CODE_FONT)
             shade_run(run, "EFEFEF")
+        elif chunk.startswith("!["):
+            # Inline image — skip silently; images on their own line are handled at block level.
+            pass
         elif chunk.startswith("["):
             inner = re.match(r"\[([^\]]+)\]\(([^)]+)\)", chunk)
             link_text, link_url = inner.group(1), inner.group(2)
@@ -317,7 +347,7 @@ def is_table_separator(line: str) -> bool:
     return all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c)
 
 
-def render_markdown(doc, md_text: str):
+def render_markdown(doc, md_text: str, *, base_dir: Path):
     lines = md_text.replace("\r\n", "\n").split("\n")
     i = 0
     n = len(lines)
@@ -345,6 +375,13 @@ def render_markdown(doc, md_text: str):
                 i += 1
             i += 1  # skip closing fence
             add_code_block(doc, code_lines)
+            continue
+
+        # Image on its own line: ![alt](path)
+        img_m = IMAGE_LINE_PATTERN.match(stripped)
+        if img_m:
+            add_image_block(doc, img_m.group(1), img_m.group(2), base_dir=base_dir)
+            i += 1
             continue
 
         # Headings
@@ -537,7 +574,7 @@ def build(md_path: Path, docx_path: Path, *, doc_kind: str, title: str, subtitle
         if m:
             md_text = md_text[m.end():]
 
-    render_markdown(doc, md_text)
+    render_markdown(doc, md_text, base_dir=md_path.parent)
 
     doc.save(str(docx_path))
     return docx_path
