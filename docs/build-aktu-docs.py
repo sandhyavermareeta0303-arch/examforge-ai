@@ -36,9 +36,11 @@ DOCS_DIR = Path(__file__).resolve().parent
 SYNOPSIS_MD = DOCS_DIR / "synopsis.md"
 REPORT_MD = DOCS_DIR / "report.md"
 PAPER_MD = DOCS_DIR / "research-paper.md"
+PROGRESS_MD = DOCS_DIR / "progress-report.md"
 SYNOPSIS_DOCX = DOCS_DIR / "ExamForge-AI-Synopsis-AKTU.docx"
 REPORT_DOCX = DOCS_DIR / "ExamForge-AI-Report-AKTU.docx"
 PAPER_DOCX = DOCS_DIR / "ExamForge-AI-Research-Paper-AKTU.docx"
+PROGRESS_DOCX = DOCS_DIR / "ExamForge-AI-Progress-Report-AKTU.docx"
 
 
 # ---------------------------------------------------------------------------
@@ -620,6 +622,19 @@ def main():
         title="ExamForge AI",
         subtitle="A Role-Based, Retrieval-Grounded Framework for Self-Hostable Academic Question and Sample-Paper Generation",
         strip_until_after_pattern=r"^# ExamForge AI:",
+    )
+    print(f"  -> {p.relative_to(DOCS_DIR.parent)}  ({p.stat().st_size:,} bytes)")
+
+    # Progress report: skip only the front-matter title block that's already
+    # captured in our cover page. The "## Team Members" heading and table
+    # MUST be preserved.
+    p = build(
+        PROGRESS_MD,
+        PROGRESS_DOCX,
+        doc_kind="A PROJECT PROGRESS REPORT",
+        title="ExamForge AI",
+        subtitle="A Role-Based, Retrieval-Grounded Question and Sample-Paper Generator",
+        strip_until_after_pattern=r"^\| Repository \|.*\|$",
     )
     print(f"  -> {p.relative_to(DOCS_DIR.parent)}  ({p.stat().st_size:,} bytes)")
     print("\nDone.")
