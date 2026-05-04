@@ -35,8 +35,10 @@ from docx.shared import Cm, Inches, Pt, RGBColor
 DOCS_DIR = Path(__file__).resolve().parent
 SYNOPSIS_MD = DOCS_DIR / "synopsis.md"
 REPORT_MD = DOCS_DIR / "report.md"
+PAPER_MD = DOCS_DIR / "research-paper.md"
 SYNOPSIS_DOCX = DOCS_DIR / "ExamForge-AI-Synopsis-AKTU.docx"
 REPORT_DOCX = DOCS_DIR / "ExamForge-AI-Report-AKTU.docx"
+PAPER_DOCX = DOCS_DIR / "ExamForge-AI-Research-Paper-AKTU.docx"
 
 
 # ---------------------------------------------------------------------------
@@ -606,6 +608,18 @@ def main():
         title="ExamForge AI",
         subtitle="A Role-Based, Retrieval-Grounded Question and Sample-Paper Generator",
         strip_until_after_pattern=r"^## Table of Contents",
+    )
+    print(f"  -> {p.relative_to(DOCS_DIR.parent)}  ({p.stat().st_size:,} bytes)")
+
+    # Research paper: keep the entire body (the paper title, authors and
+    # abstract are the actual paper content and should follow the cover page).
+    p = build(
+        PAPER_MD,
+        PAPER_DOCX,
+        doc_kind="A RESEARCH PAPER",
+        title="ExamForge AI",
+        subtitle="A Role-Based, Retrieval-Grounded Framework for Self-Hostable Academic Question and Sample-Paper Generation",
+        strip_until_after_pattern=r"^# ExamForge AI:",
     )
     print(f"  -> {p.relative_to(DOCS_DIR.parent)}  ({p.stat().st_size:,} bytes)")
     print("\nDone.")
